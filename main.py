@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 import models, schemas, auth
 from database import engine, get_db
-from email_utils import send_verification_email
+from email_utils import send_verification_email, send_reset_password_email
 
 models.Base.metadata.create_all(bind=engine)
 app = FastAPI()
@@ -43,3 +43,37 @@ def verify_email(token: str, db: Session = Depends(get_db)):
     user.is_verified = True
     db.commit()
     return {"message": "authorize success"}
+
+@app.post("/login")
+def login(user: schemas.UserLogin, db: Session = Depends(get_db)):
+    db_user = db.query(models.User).filter(models.User.username == user.username).first()
+
+    if db_user is None:
+        raise HTTPException(status_code=401, detail="Username or Password incorrect")
+    if not auth.verify_password(user.password, db_user.hashed_password):
+        raise HTTPException(status_code=401, detail="Username or Password incorrect")
+    if not db_user.is_verified:
+        raise HTTPException(status_code=403, detail="please confirm your email before continue")
+    return {"message": "login success", "username": db_user.username, "email": db_user.email}
+
+@app.post("/forgot-password")
+async def forgot_password(request: schemas.ForgotPasswordRequest, db: Session = Depends(get_db)):
+    db_user = db.query(models.User).filter(models.User.email == request.email).first()
+    if db_user:
+        token = auth.create_reset_password_token(request.email)
+        await send_reset_password_email(request.email, token)
+    return {"message": "Set link to email"}
+
+@app.post("/reset-password")
+def reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(get_db)):
+    email = auth.decode_reset_password_token(request.token)
+    if email is None:
+        raise HTTPException(status_code=400, detail="link expired")
+
+    db_user = db.query(models.User).filter(models.User.email == email).first()
+    if db_user is None:
+        raise HTTPException(status_code=404, detail="can't found this user")
+
+    db_user.hashed_password = auth.hash_password(request.new_password)
+    db.commit()
+    return {"message": "success"}

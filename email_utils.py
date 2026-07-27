@@ -22,3 +22,14 @@ async def send_verification_email(email: str, token: str):
     )
     fm = FastMail(conf)
     await fm.send_message(message)
+
+async def send_reset_password_email(email: str, token: str):
+    link = f"http://localhost:8000/reset-password?token={token}"
+    message = MessageSchema(
+        subject="reset your password",
+        recipients=[email],
+        body=f"click this like to reset (expired in 15 minute): {link}",
+        subtype=MessageType.plain,
+    )
+    fm = FastMail(conf)
+    await fm.send_message(message)
